@@ -1,0 +1,260 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8" />
+<title>학생용 활동 선택</title>
+<style>
+  body{font-family:sans-serif;margin:20px;position:relative;}
+  #scoreBox{
+    position:absolute;top:10px;right:20px;
+    font-size:20px;font-weight:bold;
+  }
+  #images{
+    margin-top:60px;
+    display:flex;flex-wrap:wrap;
+    gap:16px;justify-content:center;
+    max-width:70vw;
+  }
+  .imgBox{
+    flex:1 1 calc(33% - 20px);
+    max-width:calc(33% - 20px);
+    height:260px;
+    border:2px solid #ccc;
+    display:flex;flex-direction:column;
+    align-items:center;justify-content:center;
+    cursor:pointer;border-radius:10px;
+  }
+  .imgBox img{max-width:100%;max-height:80%;}
+  .imgBox.selected{border:4px solid #000;}
+  .sentence{
+    margin-top:6px;
+    font-size:18px;
+    text-align:center;
+  }
+  #joinArea{margin-bottom:10px;}
+  #controls{margin-top:10px;}
+</style>
+</head>
+<body>
+<div id="scoreBox">총점: 0</div>
+
+<div id="joinArea">
+  학생 번호:
+  <select id="studentSelect"></select>
+  <button id="joinBtn">시작하기</button>
+  <span id="currentStudent"></span>
+</div>
+
+<div id="controls">
+  <button id="sentenceToggleBtn">문장 보기 켜기</button>
+</div>
+
+<div id="images"></div>
+<div id="message"></div>
+
+<script type="module">
+  import { initializeApp } from
+    "https://www.gstatic.com/firebasejs/10.12.4/firebase-app.js";
+  import {
+    getDatabase, ref, onValue, set, update, get
+  } from "https://www.gstatic.com/firebasejs/10.12.4/firebase-database.js";
+
+  const firebaseConfig = {
+    apiKey: "AIzaSyBTK44wh55fP2siFfs7VPmu1BgbL4NRabg",
+    authDomain: "english4-11-ing.firebaseapp.com",
+    databaseURL: "https://english4-11-ing-default-rtdb.asia-southeast1.firebasedatabase.app",
+    projectId: "english4-11-ing",
+    storageBucket: "english4-11-ing.firebasestorage.app",
+    messagingSenderId: "872237726800",
+    appId: "1:872237726800:web:60b3b6c3f1f580fad1a555",
+    measurementId: "G-SBEHP2XQZ3"
+  };
+
+  const app = initializeApp(firebaseConfig);
+  const db = getDatabase(app);
+
+  const IMAGE_LIST = [
+    {
+      id:"cleaning_the_table",
+      file:"cleaning_the_table.png",
+      label:"Cleaning the table",
+      sentence:"I'm cleaning the table."
+    },
+    {
+      id:"doing_homework",
+      file:"doing_homework.png",
+      label:"Doing homework",
+      sentence:"I'm doing my homework."
+    },
+    {
+      id:"drawing_a_picture",
+      file:"drawing_a_picture.png",
+      label:"Drawing a picture",
+      sentence:"I'm drawing a picture."
+    },
+    {
+      id:"making_cookies",
+      file:"making_cookies.png",
+      label:"Making cookies",
+      sentence:"I'm making cookies."
+    },
+    {
+      id:"playing_a_game",
+      file:"playing_a_game.png",
+      label:"Playing a game",
+      sentence:"I'm playing a game."
+    },
+    {
+      id:"reading_a_book",
+      file:"reading_a_book.png",
+      label:"Reading a book",
+      sentence:"I'm reading a book."
+    }
+  ];
+
+  const stateRef = ref(db, "state");
+
+  const scoreBox          = document.getElementById("scoreBox");
+  const imagesDiv         = document.getElementById("images");
+  const messageDiv        = document.getElementById("message");
+  const studentSelect     = document.getElementById("studentSelect");
+  const joinBtn           = document.getElementById("joinBtn");
+  const currentStudentSpan= document.getElementById("currentStudent");
+  const sentenceToggleBtn = document.getElementById("sentenceToggleBtn");
+
+  for (let i=1;i<=20;i++){
+    const opt=document.createElement("option");
+    opt.value=String(i);
+    opt.textContent=`${i}번`;
+    studentSelect.appendChild(opt);
+  }
+
+  let currentState = { numImages:0, currentImages:[], chosenImage:null, roundId:0 };
+  let showSentences = false;
+
+  let studentId   = null;
+  let studentData = { score:0, selectedImage:null, lastRoundScored:0 };
+  let studentRef  = null;
+
+  function updateSentenceButton() {
+    sentenceToggleBtn.textContent =
+      showSentences ? "문장 보기 끄기" : "문장 보기 켜기";
+  }
+
+  function renderImages() {
+    imagesDiv.innerHTML = "";
+    messageDiv.textContent = "";
+    if (!currentState.currentImages || currentState.currentImages.length === 0) {
+      messageDiv.textContent = "교사가 아직 그림을 제시하지 않았습니다.";
+      return;
+    }
+    currentState.currentImages.forEach(id => {
+      const def = IMAGE_LIST.find(i => i.id === id);
+      const box = document.createElement("div");
+      box.className = "imgBox";
+      if (studentData.selectedImage === id) box.classList.add("selected");
+
+      const img = document.createElement("img");
+      img.src = def.file;
+      img.alt = def.label;
+      box.appendChild(img);
+
+      if (showSentences) {
+        const s = document.createElement("div");
+        s.className = "sentence";
+        s.textContent = def.sentence;
+        box.appendChild(s);
+      }
+
+      box.onclick = () => {
+        if (!studentId) {
+          alert("먼저 학생 번호를 선택하고 시작하기를 눌러 주세요.");
+          return;
+        }
+        // 그림은 자유롭게 변경 가능
+        studentData.selectedImage = id;
+        update(studentRef, { selectedImage: id });
+        renderImages();
+      };
+
+      imagesDiv.appendChild(box);
+    });
+  }
+
+  onValue(stateRef, snap => {
+    const newState = snap.val() || { numImages:0, currentImages:[], chosenImage:null, roundId:0 };
+    const prevRound = currentState.roundId || 0;
+    currentState = newState;
+
+    // 새 라운드 시작 시 선택 초기화 (선택 다시 하도록)
+    if (currentState.roundId && currentState.roundId !== prevRound) {
+      if (studentId && studentRef) {
+        studentData.selectedImage = null;
+        update(studentRef, { selectedImage:null });
+      }
+    }
+
+    renderImages();
+
+    // 점수 계산: 한 라운드에 한 번만
+    if (studentId && studentRef &&
+        currentState.chosenImage &&
+        studentData.lastRoundScored !== currentState.roundId) {
+
+      const won = studentData.selectedImage &&
+                  studentData.selectedImage === currentState.chosenImage;
+      const add = won ? (currentState.numImages || 0) : 0;
+      const newScore = (studentData.score || 0) + add;
+
+      update(studentRef, {
+        score: newScore,
+        lastRoundScored: currentState.roundId
+      });
+      if (won) alert(`정답! ${add}점이 추가되었습니다.`);
+    }
+  });
+
+  function attachStudentListener() {
+    if (!studentId) return;
+    studentRef = ref(db, "students/" + studentId);
+    get(studentRef).then(snap => {
+      if (!snap.exists()) {
+        set(studentRef, {
+          score:0, selectedImage:null, lastRoundScored:0
+        });
+      }
+    });
+    onValue(studentRef, snap => {
+      const d = snap.val() || { score:0, selectedImage:null, lastRoundScored:0 };
+      studentData = d;
+      scoreBox.textContent = "총점: " + (d.score || 0);
+      renderImages();
+    });
+  }
+
+  joinBtn.onclick = () => {
+    const selectedId = studentSelect.value;
+    if (!selectedId) {
+      alert("학생 번호를 선택하세요.");
+      return;
+    }
+    if (!confirm(`${selectedId}번 학생으로 시작할까요? 이후에는 번호를 바꿀 수 없습니다.`)) {
+      return;
+    }
+    studentId = selectedId;
+    currentStudentSpan.textContent = `현재: ${studentId}번 학생`;
+    studentSelect.disabled = true;
+    joinBtn.disabled = true;
+    attachStudentListener();
+  };
+
+  sentenceToggleBtn.onclick = () => {
+    showSentences = !showSentences;
+    updateSentenceButton();
+    renderImages();
+  };
+
+  updateSentenceButton();
+</script>
+</body>
+</html>

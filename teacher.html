@@ -1,0 +1,229 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8" />
+<title>교사용 활동 뽑기</title>
+<style>
+  body{font-family:sans-serif;margin:20px;}
+  .top{display:flex;justify-content:space-between;align-items:center;}
+  .controls button{margin-left:4px;}
+  #images{
+    margin:30px auto 0;
+    display:flex;
+    flex-wrap:wrap;
+    gap:16px;
+    justify-content:center;
+    max-width:70vw;
+  }
+  .imgBox{
+    flex:1 1 calc(33% - 20px);
+    max-width:calc(33% - 20px);
+    height:260px;
+    border:2px solid #ccc;
+    display:flex;flex-direction:column;
+    align-items:center;justify-content:center;
+    position:relative;border-radius:10px;
+  }
+  .imgBox img{max-width:100%;max-height:100%;}
+  .imgBox.chosen::after{
+    content:"★";position:absolute;top:5px;right:7px;
+    font-size:24px;font-weight:bold;
+  }
+  #scoreTable{margin-top:20px;border-collapse:collapse;}
+  #scoreTable th,#scoreTable td{
+    border:1px solid #ccc;padding:4px 8px;text-align:center;
+  }
+</style>
+</head>
+<body>
+<div class="top">
+  <h2>교사용 활동 뽑기</h2>
+  <div class="controls">
+    개수 선택:
+    <input id="countInput" type="number" min="2" max="6" value="3" />
+    <button id="applyBtn">적용</button>
+    <button id="pickBtn">뽑기</button>
+    <button id="resetBtn">초기화</button>
+  </div>
+</div>
+
+<div id="images"></div>
+
+<h3>학생 점수</h3>
+<table id="scoreTable">
+  <thead>
+    <tr><th>번호</th><th>점수</th><th>현재 선택</th></tr>
+  </thead>
+  <tbody id="scoresBody"></tbody>
+</table>
+
+<script type="module">
+  import { initializeApp } from
+    "https://www.gstatic.com/firebasejs/10.12.4/firebase-app.js";
+  import {
+    getDatabase, ref, onValue, set, update, get
+  } from "https://www.gstatic.com/firebasejs/10.12.4/firebase-database.js";
+
+  const firebaseConfig = {
+    apiKey: "AIzaSyBTK44wh55fP2siFfs7VPmu1BgbL4NRabg",
+    authDomain: "english4-11-ing.firebaseapp.com",
+    databaseURL: "https://english4-11-ing-default-rtdb.asia-southeast1.firebasedatabase.app",
+    projectId: "english4-11-ing",
+    storageBucket: "english4-11-ing.firebasestorage.app",
+    messagingSenderId: "872237726800",
+    appId: "1:872237726800:web:60b3b6c3f1f580fad1a555",
+    measurementId: "G-SBEHP2XQZ3"
+  };
+
+  const app = initializeApp(firebaseConfig);
+  const db = getDatabase(app);
+
+  const IMAGE_LIST = [
+    {
+      id:"cleaning_the_table",
+      file:"cleaning_the_table.png",
+      label:"Cleaning the table",
+      sentence:"I'm cleaning the table."
+    },
+    {
+      id:"doing_homework",
+      file:"doing_homework.png",
+      label:"Doing homework",
+      sentence:"I'm doing my homework."
+    },
+    {
+      id:"drawing_a_picture",
+      file:"drawing_a_picture.png",
+      label:"Drawing a picture",
+      sentence:"I'm drawing a picture."
+    },
+    {
+      id:"making_cookies",
+      file:"making_cookies.png",
+      label:"Making cookies",
+      sentence:"I'm making cookies."
+    },
+    {
+      id:"playing_a_game",
+      file:"playing_a_game.png",
+      label:"Playing a game",
+      sentence:"I'm playing a game."
+    },
+    {
+      id:"reading_a_book",
+      file:"reading_a_book.png",
+      label:"Reading a book",
+      sentence:"I'm reading a book."
+    }
+  ];
+
+  const stateRef    = ref(db, "state");
+  const rootRef     = ref(db);
+  const studentsRef = ref(db, "students");
+
+  const imagesDiv  = document.getElementById("images");
+  const countInput = document.getElementById("countInput");
+  const applyBtn   = document.getElementById("applyBtn");
+  const pickBtn    = document.getElementById("pickBtn");
+  const resetBtn   = document.getElementById("resetBtn");
+  const scoresBody = document.getElementById("scoresBody");
+
+  let currentState = { numImages:3, currentImages:[], chosenImage:null, roundId:0 };
+
+  function renderState() {
+    imagesDiv.innerHTML = "";
+    if (!currentState.currentImages || currentState.currentImages.length === 0) {
+      imagesDiv.textContent = "제시된 그림이 없습니다. '적용'을 눌러 주세요.";
+      return;
+    }
+    currentState.currentImages.forEach(id => {
+      const def = IMAGE_LIST.find(i => i.id === id);
+      const box = document.createElement("div");
+      box.className = "imgBox";
+      if (currentState.chosenImage === id) box.classList.add("chosen");
+
+      const img = document.createElement("img");
+      img.src = def.file;
+      img.alt = def.label;
+      box.appendChild(img);
+
+      imagesDiv.appendChild(box);
+    });
+  }
+
+  function renderScores(data) {
+    scoresBody.innerHTML = "";
+    for (let i = 1; i <= 20; i++) {
+      const row = document.createElement("tr");
+      const s = (data && data[i]) || {};
+      const sel = s.selectedImage || "";
+      const def = IMAGE_LIST.find(x => x.id === sel);
+      row.innerHTML =
+        `<td>${i}</td><td>${s.score || 0}</td><td>${def ? def.label : ""}</td>`;
+      scoresBody.appendChild(row);
+    }
+  }
+
+  onValue(stateRef, snap => {
+    currentState = snap.val() || { numImages:3, currentImages:[], chosenImage:null, roundId:0 };
+    countInput.value = currentState.numImages || 3;
+    renderState();
+  });
+
+  onValue(studentsRef, snap => {
+    renderScores(snap.val());
+  });
+
+  function shuffle(arr) {
+    const a = arr.slice();
+    for (let i=a.length-1;i>0;i--){
+      const j=Math.floor(Math.random()*(i+1));
+      [a[i],a[j]]=[a[j],a[i]];
+    }
+    return a;
+  }
+
+  applyBtn.onclick = async () => {
+    const n = parseInt(countInput.value,10);
+    if (isNaN(n) || n < 2 || n > 6) {
+      alert("개수는 2~6 사이여야 합니다.");
+      return;
+    }
+    const chosen = shuffle(IMAGE_LIST).slice(0, n).map(i => i.id);
+    const snap = await get(stateRef);
+    const prev = snap.val() || { roundId:0 };
+    const newRound = (prev.roundId || 0) + 1;
+
+    await set(stateRef, {
+      numImages: n,
+      currentImages: chosen,
+      chosenImage: null,
+      roundId: newRound
+    });
+  };
+
+  pickBtn.onclick = async () => {
+    if (!currentState.currentImages || currentState.currentImages.length === 0) {
+      alert("먼저 '적용'을 눌러 그림을 제시하세요.");
+      return;
+    }
+    const idx = Math.floor(Math.random() * currentState.currentImages.length);
+    const chosen = currentState.currentImages[idx];
+    await update(stateRef, { chosenImage: chosen });
+  };
+
+  resetBtn.onclick = async () => {
+    if (!confirm("정말 초기화하시겠습니까?")) return;
+    const updates = {};
+    for (let i = 1; i <= 20; i++) {
+      updates[`students/${i}/score`] = 0;
+      updates[`students/${i}/selectedImage`] = null;
+      updates[`students/${i}/lastRoundScored`] = 0;
+    }
+    updates["state/chosenImage"] = null;
+    updates["state/roundId"] = 0;
+    await update(rootRef, updates);
+  };
+</script>
+</body>
+</html>
